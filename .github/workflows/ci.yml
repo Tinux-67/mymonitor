@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r tailscale-monitor/requirements.txt
+
+      - name: Syntax check
+        run: python -m py_compile tailscale-monitor/app.py tailscale-monitor/tailscale.py tailscale-monitor/checks.py
+
+      - name: Import check
+        run: |
+          cd tailscale-monitor
+          python -c "from checks import generate_report; r = generate_report('ci-test', 'Linux', 'linux'); print(f'Score: {r.score}, Checks: {len(r.checks)}')"
