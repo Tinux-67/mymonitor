@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ node.name }} - Tailscale Monitor</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">
+            <a href="/" class="back-link"><i class="fas fa-arrow-left"></i></a>
+            <i class="fas fa-network-wired"></i>
+            <span>{{ node.name }}</span>
+        </div>
+        <div class="nav-status">
+            <span class="status-dot {{ 'online' if node.online else 'offline' }}"></span>
+            <span>{{ 'Online' if node.online else 'Offline' }}</span>
+        </div>
+    </nav>
+
+    <main class="container">
+        <!-- Node Info -->
+        <section class="node-detail-header">
+            <div class="node-detail-icon">
+                {% if node.device_type == 'raspberrypi' %}
+                <i class="fas fa-raspberry-pi"></i>
+                {% elif node.device_type == 'server' %}
+                <i class="fas fa-server"></i>
+                {% elif node.device_type == 'phone' %}
+                <i class="fas fa-mobile-alt"></i>
+                {% elif node.device_type == 'tablet' %}
+                <i class="fas fa-tablet-alt"></i>
+                {% elif node.device_type == 'iot' %}
+                <i class="fas fa-home"></i>
+                {% elif node.os_short == 'linux' %}
+                <i class="fab fa-linux"></i>
+                {% elif node.os_short == 'ios' %}
+                <i class="fab fa-apple"></i>
+                {% elif node.os_short == 'android' %}
+                <i class="fab fa-android"></i>
+                {% else %}
+                <i class="fas fa-desktop"></i>
+                {% endif %}
+            </div>
+            <div class="node-detail-info">
+                <h1>{{ node.name }}</h1>
+                <p class="node-os">{{ node.os or 'Onbekend OS' }}</p>
+                <div class="node-meta">
+                    {% if node.ips %}
+                    <span class="meta-item"><i class="fas fa-network-wired"></i> {{ node.ips|join(', ') }}</span>
+                    {% endif %}
+                    {% if node.last_seen %}
+                    <span class="meta-item"><i class="fas fa-clock"></i> Laatst gezien: {{ node.last_seen }}</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="node-score">
+                <div class="score-circle {{ 'score-high' if report.score >= 80 else ('score-medium' if report.score >= 50 else 'score-low') }}">
+                    <span class="score-value">{{ report.score }}</span>
+                    <span class="score-label">Score</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Hardening Checks -->
+        <section class="checks-section">
+            <div class="section-header">
+                <h2><i class="fas fa-shield-alt"></i> Hardening Checks</h2>
+                <div class="check-summary">
+                    <span class="summary-item pass"><i class="fas fa-check"></i> {{ report.checks|selectattr('status', 'equalto', 'pass')|list|length }}</span>
+                    <span class="summary-item warn"><i class="fas fa-exclamation"></i> {{ report.checks|selectattr('status', 'equalto', 'warn')|list|length }}</span>
+                    <span class="summary-item fail"><i class="fas fa-times"></i> {{ report.checks|selectattr('status', 'equalto', 'fail')|list|length }}</span>
+                </div>
+            </div>
+
+            <div class="checks-list">
+                {% for check in report.checks %}
+                <div class="check-card {{ check.status.value }}">
+                    <div class="check-header">
+                        <div class="check-status-icon">
+                            {% if check.status.value == 'pass' %}
+                            <i class="fas fa-check-circle"></i>
+                            {% elif check.status.value == 'warn' %}
+                            <i class="fas fa-exclamation-triangle"></i>
+                            {% elif check.status.value == 'fail' %}
+                            <i class="fas fa-times-circle"></i>
+                            {% elif check.status.value == 'skip' %}
+                            <i class="fas fa-minus-circle"></i>
+                            {% else %}
+                            <i class="fas fa-question-circle"></i>
+                            {% endif %}
+                        </div>
+                        <div class="check-title">
+                            <h3>{{ check.name }}</h3>
+                            <p>{{ check.description }}</p>
+                        </div>
+                        <div class="check-severity severity-{{ check.severity.value }}">
+                            {{ check.severity.value|upper }}
+                        </div>
+                    </div>
+                    {% if check.details %}
+                    <div class="check-details">
+                        <i class="fas fa-info-circle"></i>
+                        <span>{{ check.details }}</span>
+                    </div>
+                    {% endif %}
+                    {% if check.recommendation %}
+                    <div class="check-recommendation">
+                        <i class="fas fa-lightbulb"></i>
+                        <span>{{ check.recommendation }}</span>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <!-- Host Info (ingeclapt) -->
+        {% if node.hostinfo %}
+        <section class="hostinfo-section">
+            <details>
+                <summary><i class="fas fa-info-circle"></i> Systeeminformatie</summary>
+                <div class="hostinfo-grid">
+                    {% for key, value in node.hostinfo.items() %}
+                    {% if value and key not in ['Hostname'] %}
+                    <div class="hostinfo-item">
+                        <span class="hostinfo-key">{{ key }}</span>
+                        <span class="hostinfo-value">{{ value }}</span>
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+            </details>
+        </section>
+        {% endif %}
+    </main>
+
+    <footer class="footer">
+        <p><a href="/"><i class="fas fa-arrow-left"></i> Terug naar overzicht</a></p>
+    </footer>
+</body>
+</html>

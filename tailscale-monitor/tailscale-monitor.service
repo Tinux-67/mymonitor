@@ -1,0 +1,22 @@
+[Unit]
+Description=Tailscale Monitor Dashboard
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=YOUR_USERNAME
+WorkingDirectory=/home/YOUR_USERNAME/tailscale-monitor
+ExecStart=/home/YOUR_USERNAME/tailscale-monitor/venv/bin/python /home/YOUR_USERNAME/tailscale-monitor/app.py
+Restart=always
+RestartSec=10
+Environment=FLASK_ENV=production
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tailscale Monitor</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">
+            <i class="fas fa-network-wired"></i>
+            <span>Tailscale Monitor</span>
+        </div>
+        <div class="nav-status">
+            <span class="status-dot {{ 'online' if not error else 'offline' }}"></span>
+            <span>{{ 'Verbonden' if not error else 'Fout' }}</span>
+        </div>
+    </nav>
+
+    <main class="container">
+        {% if error %}
+        <div class="alert alert-error">
+            <i class="fas fa-exclamation-triangle"></i>
+            <span>{{ error }}</span>
+        </div>
+        {% endif %}
+
+        <!-- Statistieken -->
+        <section class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-icon total">
+                    <i class="fas fa-server"></i>
+                </div>
+                <div class="stat-info">
+                    <span class="stat-value">{{ total }}</span>
+                    <span class="stat-label">Totaal Nodes</span>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon online">
+                    <i class="fas fa-check-circle"></i>
+                </div>
+                <div class="stat-info">
+                    <span class="stat-value">{{ online }}</span>
+                    <span class="stat-label">Online</span>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon offline">
+                    <i class="fas fa-times-circle"></i>
+                </div>
+                <div class="stat-info">
+                    <span class="stat-value">{{ offline }}</span>
+                    <span class="stat-label">Offline</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Nodes Lijst -->
+        <section class="nodes-section">
+            <div class="section-header">
+                <h2><i class="fas fa-list"></i> Netwerk Nodes</h2>
+                <button class="btn btn-refresh" onclick="location.reload()">
+                    <i class="fas fa-sync-alt"></i> Vernieuwen
+                </button>
+            </div>
+
+            <div class="nodes-grid">
+                {% for node in nodes %}
+                <a href="/node/{{ node.id }}" class="node-card {{ 'online' if node.online else 'offline' }}">
+                    <div class="node-header">
+                        <div class="node-icon">
+                            {% if node.device_type == 'raspberrypi' %}
+                            <i class="fas fa-raspberry-pi"></i>
+                            {% elif node.device_type == 'server' %}
+                            <i class="fas fa-server"></i>
+                            {% elif node.device_type == 'phone' %}
+                            <i class="fas fa-mobile-alt"></i>
+                            {% elif node.device_type == 'tablet' %}
+                            <i class="fas fa-tablet-alt"></i>
+                            {% elif node.device_type == 'iot' %}
+                            <i class="fas fa-home"></i>
+                            {% elif node.os_short == 'linux' %}
+                            <i class="fab fa-linux"></i>
+                            {% elif node.os_short == 'ios' %}
+                            <i class="fab fa-apple"></i>
+                            {% elif node.os_short == 'android' %}
+                            <i class="fab fa-android"></i>
+                            {% else %}
+                            <i class="fas fa-desktop"></i>
+                            {% endif %}
+                        </div>
+                        <div class="node-status {{ 'online' if node.online else 'offline' }}">
+                            <span class="status-dot"></span>
+                            {{ 'Online' if node.online else 'Offline' }}
+                        </div>
+                    </div>
+                    <div class="node-body">
+                        <h3 class="node-name">{{ node.name }}</h3>
+                        <p class="node-os">{{ node.os or 'Onbekend OS' }}</p>
+                        {% if node.ips %}
+                        <p class="node-ip"><i class="fas fa-network-wired"></i> {{ node.ips[0] }}</p>
+                        {% endif %}
+                    </div>
+                    <div class="node-footer">
+                        {% if node.tags %}
+                        <div class="node-tags">
+                            {% for tag in node.tags[:3] %}
+                            <span class="tag">{{ tag }}</span>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        <span class="node-action">Details <i class="fas fa-arrow-right"></i></span>
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <p>Tailscale Monitor &mdash; Lokaal dashboard voor netwerk beheer en hardening</p>
+    </footer>
+
+    <script>
+        // Auto-refresh elke 30 seconden
+        setTimeout(() => location.reload(), 30000);
+    </script>
+</body>
+</html>
