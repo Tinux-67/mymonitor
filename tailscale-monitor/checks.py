@@ -1,5 +1,6 @@
 """Hardening checks voor Tailscale nodes."""
 
+import os
 import subprocess
 import re
 import logging
@@ -35,6 +36,7 @@ class CheckResult:
     severity: CheckSeverity
     details: str = ""
     recommendation: str = ""
+    requires_root: bool = False  # True als de volledige check root vereist; bij niet-root wordt beperkt/overgeslagen
 
 
 @dataclass
@@ -46,21 +48,25 @@ class NodeReport:
     checks: list[CheckResult] = field(default_factory=list)
     
     @property
-    def score(self) -> int:
-        """Berekent een security score (0-100)."""
-        if not self.checks:
-            return 0
-        
+    def measured(self) -> int:
+        """Aantal checks dat daadwerkelijk gemeten is (PASS/WARN/FAIL). SKIP/UNKNOWN tellen niet mee."""
+        return sum(1 for c in self.checks if c.status in (CheckStatus.PASS, CheckStatus.WARN, CheckStatus.FAIL))
+
+    @property
+    def score(self) -> Optional[int]:
+        """Security score (0-100) over de gemeten checks; None als er niets gemeten is."""
+        measured = self.measured
+        if measured == 0:
+            return None
+
         weights = {
             CheckStatus.PASS: 1.0,
             CheckStatus.WARN: 0.5,
             CheckStatus.FAIL: 0.0,
-            CheckStatus.SKIP: 1.0,
-            CheckStatus.UNKNOWN: 0.5,
         }
-        
-        total = sum(weights.get(c.status, 0.5) for c in self.checks)
-        return int((total / len(self.checks)) * 100)
+
+        total = sum(weights.get(c.status, 0.0) for c in self.checks if c.status in weights)
+        return int((total / measured) * 100)
     
     @property
     def failed_checks(self) -> list[CheckResult]:
@@ -69,6 +75,23 @@ class NodeReport:
     @property
     def warning_checks(self) -> list[CheckResult]:
         return [c for c in self.checks if c.status == CheckStatus.WARN]
+
+    @property
+    def passed_count(self) -> int:
+        return sum(1 for c in self.checks if c.status == CheckStatus.PASS)
+
+    @property
+    def warned_count(self) -> int:
+        return sum(1 for c in self.checks if c.status == CheckStatus.WARN)
+
+    @property
+    def failed_count(self) -> int:
+        return sum(1 for c in self.checks if c.status == CheckStatus.FAIL)
+
+
+def is_root() -> bool:
+    """True als het proces root-rechten heeft (sommige checks vereisen dit)."""
+    return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
 def run_command(cmd: list[str], timeout: int = 5) -> tuple[str, int]:
@@ -87,13 +110,24 @@ def run_command(cmd: list[str], timeout: int = 5) -> tuple[str, int]:
 
 def check_ssh_config() -> CheckResult:
     """Controleert SSH configuratie op hardeening."""
-    output, rc = run_command(["sshd", "-T", "2>/dev/null"])
+    # run_command vangt stderr zelf op; geen shell-redirect als los argument meegeven
+    output, rc = run_command(["sshd", "-T"])
     
     if rc != 0:
         # Probeer via config file
         output, rc = run_command(["cat", "/etc/ssh/sshd_config"])
     
     if rc != 0:
+        if not os.path.exists("/etc/ssh/sshd_config"):
+            # Geen config-bestand -> er draait waarschijnlijk geen SSH-server
+            return CheckResult(
+                name="SSH Configuratie",
+                description="Controleert SSH hardening instellingen",
+                status=CheckStatus.UNKNOWN,
+                severity=CheckSeverity.INFO,
+                details="Geen sshd_config gevonden — waarschijnlijk is er geen SSH-server geinstalleerd",
+                recommendation="Geen actie nodig als SSH niet gebruikt wordt"
+            )
         return CheckResult(
             name="SSH Configuratie",
             description="Controleert SSH hardening instellingen",
@@ -142,6 +176,59 @@ def check_ssh_config() -> CheckResult:
 
 def check_firewall() -> CheckResult:
     """Controleert of een firewall actief is."""
+    if not is_root():
+        # Zonder root werken 'ufw status' / 'nft list ruleset' / 'iptables -L' niet.
+        # 'systemctl is-active' werkt wel zonder root: actieve service is het sterkste bewijs.
+        for svc in ["nftables", "ufw"]:
+            output, rc = run_command(["systemctl", "is-active", svc])
+            if rc == 0 and output.strip() == "active":
+                return CheckResult(
+                    name=f"Firewall ({svc})",
+                    description="Controleert of een firewall actief is",
+                    status=CheckStatus.PASS,
+                    severity=CheckSeverity.INFO,
+                    details=f"{svc} service is actief (systemctl is-active)",
+                    requires_root=True,
+                )
+        try:
+            with open("/etc/ufw/ufw.conf") as f:
+                if re.search(r"^ENABLED=yes", f.read(), re.MULTILINE):
+                    return CheckResult(
+                        name="Firewall (UFW)",
+                        description="Controleert of UFW firewall actief is",
+                        status=CheckStatus.PASS,
+                        severity=CheckSeverity.INFO,
+                        details="UFW is ingeschakeld volgens /etc/ufw/ufw.conf",
+                        requires_root=True,
+                    )
+        except OSError:
+            pass
+        if os.path.exists("/etc/nftables.conf"):
+            try:
+                with open("/etc/nftables.conf") as f:
+                    if f.read().strip():
+                        # Alleen een config-bestand bewijst niet dat nftables ook draait
+                        return CheckResult(
+                            name="Firewall (nftables)",
+                            description="Controleert of nftables firewall actief is",
+                            status=CheckStatus.WARN,
+                            severity=CheckSeverity.MEDIUM,
+                            details="Configuratie aanwezig in /etc/nftables.conf, maar de nftables-service is niet actief",
+                            recommendation="Start nftables: 'sudo systemctl enable --now nftables'",
+                            requires_root=True,
+                        )
+            except OSError:
+                pass
+        return CheckResult(
+            name="Firewall",
+            description="Controleert of een firewall actief is",
+            status=CheckStatus.UNKNOWN,
+            severity=CheckSeverity.CRITICAL,
+            details="Firewall-status onbekend: geen actieve service en geen leesbare configbestanden",
+            recommendation="Draai de monitor als root, of controleer handmatig: 'sudo ufw status'",
+            requires_root=True,
+        )
+
     # Check UFW
     output, rc = run_command(["ufw", "status"])
     if rc == 0 and "Status: active" in output:
@@ -150,7 +237,8 @@ def check_firewall() -> CheckResult:
             description="Controleert of UFW firewall actief is",
             status=CheckStatus.PASS,
             severity=CheckSeverity.INFO,
-            details="UFW firewall is actief"
+            details="UFW firewall is actief",
+            requires_root=True,
         )
     
     # Check nftables
@@ -161,7 +249,8 @@ def check_firewall() -> CheckResult:
             description="Controleert of nftables firewall actief is",
             status=CheckStatus.PASS,
             severity=CheckSeverity.INFO,
-            details="nftables ruleset is geconfigureerd"
+            details="nftables ruleset is geconfigureerd",
+            requires_root=True,
         )
     
     # Check iptables
@@ -176,7 +265,8 @@ def check_firewall() -> CheckResult:
                 status=CheckStatus.WARN,
                 severity=CheckSeverity.MEDIUM,
                 details="iptables regels gevonden, overweeg overstap naar nftables of UFW",
-                recommendation="Overweeg UFW voor eenvoudiger beheer"
+                recommendation="Overweeg UFW voor eenvoudiger beheer",
+                requires_root=True,
             )
     
     return CheckResult(
@@ -185,7 +275,8 @@ def check_firewall() -> CheckResult:
         status=CheckStatus.FAIL,
         severity=CheckSeverity.CRITICAL,
         details="Geen actieve firewall gedetecteerd",
-        recommendation="Installeer en configureer UFW: 'sudo apt install ufw && sudo ufw enable'"
+        recommendation="Installeer en configureer UFW: 'sudo apt install ufw && sudo ufw enable'",
+        requires_root=True,
     )
 
 
@@ -215,6 +306,14 @@ def check_automatic_updates() -> CheckResult:
     
     # Check pacman (Arch)
     output, rc = run_command(["systemctl", "is-enabled", "paccache.timer"])
+    if rc == 0 and "enabled" in output:
+        return CheckResult(
+            name="Automatische Updates",
+            description="Controleert of automatische security updates actief zijn",
+            status=CheckStatus.PASS,
+            severity=CheckSeverity.INFO,
+            details="paccache.timer is ingeschakeld"
+        )
     
     return CheckResult(
         name="Automatische Updates",
@@ -260,7 +359,9 @@ def check_fail2ban() -> CheckResult:
 
 def check_open_ports() -> CheckResult:
     """Controleert openstaande poorten."""
-    output, rc = run_command(["ss", "-tlnp"])
+    # '-p' (procesnamen) vereist root; zonder root vallen we terug op 'ss -tln'
+    cmd = ["ss", "-tlnp"] if is_root() else ["ss", "-tln"]
+    output, rc = run_command(cmd)
     
     if rc != 0:
         return CheckResult(
@@ -395,7 +496,20 @@ def check_selinux_apparmor() -> CheckResult:
             description="Controleert SELinux/AppArmor status",
             status=CheckStatus.PASS,
             severity=CheckSeverity.INFO,
-            details="AppArmor is actief"
+            details="AppArmor is actief",
+            requires_root=True,
+        )
+    
+    if not is_root():
+        # aa-status faalt zonder root; meld dit als SKIP in plaats van een valse WARN
+        return CheckResult(
+            name="Mandatory Access Control",
+            description="Controleert SELinux/AppArmor status",
+            status=CheckStatus.SKIP,
+            severity=CheckSeverity.LOW,
+            details="AppArmor-status onbekend: 'aa-status' vereist root",
+            recommendation="Draai de monitor als root of controleer handmatig: 'sudo aa-status'",
+            requires_root=True,
         )
     
     return CheckResult(

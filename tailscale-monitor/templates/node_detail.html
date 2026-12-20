@@ -57,21 +57,33 @@
                 </div>
             </div>
             <div class="node-score">
+                {% if report.score is none %}
+                <div class="score-circle score-unknown">
+                    <span class="score-value">&ndash;</span>
+                    <span class="score-label">Niet gemeten</span>
+                </div>
+                {% else %}
                 <div class="score-circle {{ 'score-high' if report.score >= 80 else ('score-medium' if report.score >= 50 else 'score-low') }}">
                     <span class="score-value">{{ report.score }}</span>
-                    <span class="score-label">Score</span>
+                    <span class="score-label">Score ({{ report.measured }} gemeten)</span>
                 </div>
+                {% endif %}
             </div>
         </section>
+
+        <p class="measured-on">
+            <i class="fas fa-desktop"></i>
+            Checks zijn lokaal gemeten op <strong>{{ measured_on_host }}</strong>, niet op {{ node.name }}.
+        </p>
 
         <!-- Hardening Checks -->
         <section class="checks-section">
             <div class="section-header">
                 <h2><i class="fas fa-shield-alt"></i> Hardening Checks</h2>
                 <div class="check-summary">
-                    <span class="summary-item pass"><i class="fas fa-check"></i> {{ report.checks|selectattr('status', 'equalto', 'pass')|list|length }}</span>
-                    <span class="summary-item warn"><i class="fas fa-exclamation"></i> {{ report.checks|selectattr('status', 'equalto', 'warn')|list|length }}</span>
-                    <span class="summary-item fail"><i class="fas fa-times"></i> {{ report.checks|selectattr('status', 'equalto', 'fail')|list|length }}</span>
+                    <span class="summary-item pass"><i class="fas fa-check"></i> {{ report.passed_count }}</span>
+                    <span class="summary-item warn"><i class="fas fa-exclamation"></i> {{ report.warned_count }}</span>
+                    <span class="summary-item fail"><i class="fas fa-times"></i> {{ report.failed_count }}</span>
                 </div>
             </div>
 
@@ -104,6 +116,12 @@
                     <div class="check-details">
                         <i class="fas fa-info-circle"></i>
                         <span>{{ check.details }}</span>
+                    </div>
+                    {% endif %}
+                    {% if check.requires_root and not check.details %}
+                    <div class="check-details">
+                        <i class="fas fa-info-circle"></i>
+                        <span>Deze check vereist root-rechten om volledig uit te voeren.</span>
                     </div>
                     {% endif %}
                     {% if check.recommendation %}

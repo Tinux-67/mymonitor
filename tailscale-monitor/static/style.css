@@ -425,6 +425,17 @@ a:hover {
     background-color: rgba(248, 81, 73, 0.1);
 }
 
+.score-circle.score-unknown {
+    border-color: var(--text-muted);
+    background-color: rgba(139, 148, 158, 0.1);
+}
+
+.measured-on {
+    margin: -1rem 0 1.5rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
 .score-value {
     font-size: 1.5rem;
     font-weight: 700;

@@ -54,7 +54,7 @@ class TailscaleNode:
             return "phone"
         elif any(x in name_lower for x in ["ipad", "tablet"]):
             return "tablet"
-        elif any(x in name_lower for x in ["home assistant", "ha-', 'hass", "green"]):
+        elif any(x in name_lower for x in ["home assistant", "homeassistant", "ha-", "hass", "green"]):
             return "iot"
         elif "linux" in os_lower:
             return "linux"
@@ -102,14 +102,23 @@ def get_tailscale_status_local_api() -> Optional[dict]:
 
 
 def get_status() -> dict:
-    """Haalt de Tailscale status op, probeert eerst lokale API dan CLI."""
-    status = get_tailscale_status_local_api()
-    if status:
-        return status
+    """Haalt de Tailscale status op.
+
+    Volgorde: lokale API -> CLI -> lokale API als laatste redmiddel.
+    De lokale API accepteert alleen als Self.HostInfo een non-empty dict is:
+    die response mist de CLI-velden (HostInfo), waardoor OS/hostname leeg vallen.
+    """
+    local_api = get_tailscale_status_local_api()
+    if local_api and local_api.get("Self", {}).get("HostInfo"):
+        return local_api
     
-    status = get_tailscale_status_cli()
-    if status:
-        return status
+    cli = get_tailscale_status_cli()
+    if cli:
+        return cli
+    
+    # Laatste redmiddel: liever een status zonder HostInfo dan een leeg dashboard
+    if local_api:
+        return local_api
     
     return {"error": "Kon Tailscale status niet ophalen"}
 
@@ -121,11 +130,13 @@ def parse_peers(status: dict) -> list[TailscaleNode]:
     # Eigen node (this)
     self_node = status.get("Self", {})
     if self_node:
+        # CLI: HostInfo.Hostname/OS; lokale API: platte Self.HostName/Self.OS
+        hostinfo = self_node.get("HostInfo") or {}
         node = TailscaleNode(
             id=self_node.get("ID", "self"),
-            name=self_node.get("HostInfo", {}).get("Hostname", "this-device"),
-            hostinfo=self_node.get("HostInfo", {}),
-            os=self_node.get("HostInfo", {}).get("OS", ""),
+            name=hostinfo.get("Hostname") or self_node.get("HostName") or self_node.get("DNSName", "this-device"),
+            hostinfo=hostinfo,
+            os=hostinfo.get("OS") or self_node.get("OS", ""),
             online=self_node.get("Online", True),
             ips=self_node.get("TailscaleIPs", []),
             created=self_node.get("Created", ""),
@@ -137,12 +148,12 @@ def parse_peers(status: dict) -> list[TailscaleNode]:
     # Peers
     peers = status.get("Peer", {})
     for peer_id, peer in peers.items():
-        hostinfo = peer.get("HostInfo", {})
+        hostinfo = peer.get("HostInfo") or {}
         node = TailscaleNode(
             id=peer_id,
-            name=hostinfo.get("Hostname", peer.get("DNSName", "unknown")),
+            name=hostinfo.get("Hostname") or peer.get("HostName") or peer.get("DNSName", "unknown"),
             hostinfo=hostinfo,
-            os=hostinfo.get("OS", ""),
+            os=hostinfo.get("OS") or peer.get("OS", ""),
             online=peer.get("Online", False),
             ips=peer.get("TailscaleIPs", []),
             last_seen=peer.get("LastSeen", ""),
